@@ -4,6 +4,7 @@ import {
   Badge,
   Box,
   Button,
+  ButtonBase,
   CircularProgress,
   Divider,
   IconButton,
@@ -17,6 +18,7 @@ import {
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
 import { apiFetch } from '../../lib/api';
 import { getToken } from '../../lib/auth';
+import { usePreferences } from '../PreferencesProvider';
 
 export interface AppNotification {
   id: number;
@@ -41,8 +43,17 @@ function formatWhen(value: string) {
   });
 }
 
-export default function NotificationBell() {
+interface NotificationBellProps {
+  placement?: 'top' | 'left';
+  expanded?: boolean;
+}
+
+export default function NotificationBell({
+  placement = 'top',
+  expanded = false
+}: NotificationBellProps) {
   const navigate = useNavigate();
+  const { t } = usePreferences();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [items, setItems] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -117,26 +128,64 @@ export default function NotificationBell() {
   };
 
   const menuOpen = Boolean(anchorEl);
+  const isSidebar = placement === 'left';
 
   return (
     <>
-      <Tooltip title="Notificaciones">
-        <IconButton size="small" aria-label="Notificaciones" onClick={openMenu}>
+      {isSidebar && expanded ? (
+        <ButtonBase
+          aria-label={t('nav.notifications')}
+          onClick={openMenu}
+          sx={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1.25,
+            px: 1.25,
+            py: 0.875,
+            borderRadius: 1.5,
+            justifyContent: 'flex-start',
+            color: 'text.primary',
+            '&:hover': { bgcolor: 'action.hover' }
+          }}
+        >
           <Badge color="error" badgeContent={unreadCount > 0 ? unreadCount : undefined} max={99}>
             <NotificationsNoneIcon fontSize="small" />
           </Badge>
-        </IconButton>
-      </Tooltip>
+          <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
+            {t('nav.notifications')}
+          </Typography>
+        </ButtonBase>
+      ) : (
+        <Tooltip title={t('nav.notifications')} placement={isSidebar ? 'right' : 'bottom'}>
+          <IconButton size="small" aria-label={t('nav.notifications')} onClick={openMenu}>
+            <Badge color="error" badgeContent={unreadCount > 0 ? unreadCount : undefined} max={99}>
+              <NotificationsNoneIcon fontSize="small" />
+            </Badge>
+          </IconButton>
+        </Tooltip>
+      )}
 
       <Popover
         open={menuOpen}
         anchorEl={anchorEl}
         onClose={closeMenu}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        transformOrigin={
+          isSidebar
+            ? { vertical: 'bottom', horizontal: 'left' }
+            : { vertical: 'top', horizontal: 'right' }
+        }
         slotProps={{
           paper: {
-            sx: { width: 360, maxWidth: '95vw', maxHeight: 420, display: 'flex', flexDirection: 'column' }
+            sx: {
+              width: 360,
+              maxWidth: '95vw',
+              maxHeight: 420,
+              display: 'flex',
+              flexDirection: 'column',
+              ...(isSidebar ? { ml: 1 } : {})
+            }
           }
         }}
       >

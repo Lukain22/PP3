@@ -188,23 +188,28 @@ const initDatabase = () => {
           migrateUserColumn(
             "ALTER TABLE users ADD COLUMN ui_language VARCHAR(5) NOT NULL DEFAULT 'es'",
             'ui_language',
-            () => {
-              initTicketsTable();
-              initCommentsTable();
-              initTicketHistoryTable();
-              initAttachmentsTable();
-              initSlaPoliciesTable();
-              initGroupsTable();
-              initUserGroupsTable();
-              initTicketResolutionsTable();
-              initTicketViewsTable();
-              initNotificationsTable();
-              initPasswordResetTokensTable();
-              initRbac();
-              initSolutionsTables();
-              initDashboardsTable();
-              runTicketMigrations();
-            }
+            () =>
+              migrateUserColumn(
+                "ALTER TABLE users ADD COLUMN ui_nav_layout VARCHAR(10) NOT NULL DEFAULT 'top'",
+                'ui_nav_layout',
+                () => {
+                  initTicketsTable();
+                  initCommentsTable();
+                  initTicketHistoryTable();
+                  initAttachmentsTable();
+                  initSlaPoliciesTable();
+                  initGroupsTable();
+                  initUserGroupsTable();
+                  initTicketResolutionsTable();
+                  initTicketViewsTable();
+                  initNotificationsTable();
+                  initPasswordResetTokensTable();
+                  initRbac();
+                  initSolutionsTables();
+                  initDashboardsTable();
+                  runTicketMigrations();
+                }
+              )
           )
       )
     );

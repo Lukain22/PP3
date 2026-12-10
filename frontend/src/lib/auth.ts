@@ -182,7 +182,8 @@ export async function refreshAccess(): Promise<void> {
     if (data.account_role) localStorage.setItem('role', data.account_role);
     writeUiPreferences({
       ...(data.theme === 'dark' || data.theme === 'light' ? { theme: data.theme } : {}),
-      ...(data.language === 'en' || data.language === 'es' ? { language: data.language } : {})
+      ...(data.language === 'en' || data.language === 'es' ? { language: data.language } : {}),
+      ...(data.navLayout === 'left' || data.navLayout === 'top' ? { navLayout: data.navLayout } : {})
     });
   } catch {
     // La sesión anterior sigue usable hasta el próximo intento.

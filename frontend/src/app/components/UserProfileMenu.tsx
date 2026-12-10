@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import {
   Avatar,
   Box,
+  ButtonBase,
   Divider,
   IconButton,
   ListItemIcon,
@@ -15,14 +16,22 @@ import {
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import LogoutIcon from '@mui/icons-material/Logout';
+import ViewSidebarOutlinedIcon from '@mui/icons-material/ViewSidebarOutlined';
+import WebAssetOutlinedIcon from '@mui/icons-material/WebAssetOutlined';
 import { toast } from 'sonner';
 import { clearAuth, getEmail, getRole, getUserInitials } from '../../lib/auth';
 import type { Language } from '../../lib/i18n';
+import type { NavLayout } from '../../lib/uiPreferences';
 import { usePreferences } from '../PreferencesProvider';
 
-export default function UserProfileMenu() {
+interface UserProfileMenuProps {
+  placement?: 'top' | 'left';
+  expanded?: boolean;
+}
+
+export default function UserProfileMenu({ placement = 'top', expanded = false }: UserProfileMenuProps) {
   const navigate = useNavigate();
-  const { t, theme, language, setTheme, setLanguage } = usePreferences();
+  const { t, theme, language, navLayout, setTheme, setLanguage, setNavLayout } = usePreferences();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const email = getEmail();
   const open = Boolean(anchorEl);
@@ -53,14 +62,38 @@ export default function UserProfileMenu() {
     }
   };
 
+  const changeNavLayout = async (next: NavLayout) => {
+    if (next === navLayout) return;
+    setAnchorEl(null);
+    try {
+      await setNavLayout(next);
+    } catch {
+      toast.error(
+        language === 'en' ? 'Could not save navigation layout' : 'No se pudo guardar la navegación'
+      );
+    }
+  };
+
+  const isSidebar = placement === 'left';
+
   return (
     <>
-      <Tooltip title={t('profile.menu')}>
-        <IconButton
-          size="small"
+      {isSidebar && expanded ? (
+        <ButtonBase
           aria-label={t('profile.menu')}
           onClick={(e) => setAnchorEl(e.currentTarget)}
-          sx={{ flexShrink: 0, p: 0.25 }}
+          sx={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1.25,
+            px: 1,
+            py: 0.75,
+            borderRadius: 1.5,
+            textAlign: 'left',
+            justifyContent: 'flex-start',
+            '&:hover': { bgcolor: 'action.hover' }
+          }}
         >
           <Avatar
             sx={{
@@ -68,23 +101,61 @@ export default function UserProfileMenu() {
               height: 32,
               bgcolor: 'primary.main',
               fontSize: '0.85rem',
-              fontWeight: 600
+              fontWeight: 600,
+              flexShrink: 0
             }}
           >
             {getUserInitials(email)}
           </Avatar>
-        </IconButton>
-      </Tooltip>
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Typography variant="body2" noWrap sx={{ fontWeight: 600, lineHeight: 1.25 }}>
+              {email || t('role.user')}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', lineHeight: 1.2 }}>
+              {t(roleKey)}
+            </Typography>
+          </Box>
+        </ButtonBase>
+      ) : (
+        <Tooltip title={t('profile.menu')} placement={isSidebar ? 'right' : 'bottom'}>
+          <IconButton
+            size="small"
+            aria-label={t('profile.menu')}
+            onClick={(e) => setAnchorEl(e.currentTarget)}
+            sx={{ flexShrink: 0, p: 0.25 }}
+          >
+            <Avatar
+              sx={{
+                width: 32,
+                height: 32,
+                bgcolor: 'primary.main',
+                fontSize: '0.85rem',
+                fontWeight: 600
+              }}
+            >
+              {getUserInitials(email)}
+            </Avatar>
+          </IconButton>
+        </Tooltip>
+      )}
 
       <Menu
         anchorEl={anchorEl}
         open={open}
         onClose={() => setAnchorEl(null)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        anchorOrigin={
+          isSidebar
+            ? { vertical: 'bottom', horizontal: 'right' }
+            : { vertical: 'bottom', horizontal: 'right' }
+        }
+        transformOrigin={
+          isSidebar
+            ? { vertical: 'bottom', horizontal: 'left' }
+            : { vertical: 'top', horizontal: 'right' }
+        }
         slotProps={{
           paper: {
-            sx: { width: 280, mt: 0.75 }
+            sx: { width: 280, ...(isSidebar ? { ml: 1 } : { mt: 0.75 }) }
           }
         }}
       >
@@ -137,6 +208,29 @@ export default function UserProfileMenu() {
               { value: 'en', label: 'English' }
             ]}
             onChange={(value) => changeLanguage(value as Language)}
+          />
+        </Box>
+
+        <Box sx={{ px: 2, pt: 0.25, pb: 1.25 }} onClick={(event) => event.stopPropagation()}>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>
+            {t('profile.navigation')}
+          </Typography>
+          <Segment
+            ariaLabel={t('profile.navigation')}
+            value={navLayout}
+            options={[
+              {
+                value: 'top',
+                label: t('profile.navTop'),
+                icon: <WebAssetOutlinedIcon sx={{ fontSize: 16 }} />
+              },
+              {
+                value: 'left',
+                label: t('profile.navLeft'),
+                icon: <ViewSidebarOutlinedIcon sx={{ fontSize: 16, transform: 'scaleX(-1)' }} />
+              }
+            ]}
+            onChange={(value) => changeNavLayout(value as NavLayout)}
           />
         </Box>
 

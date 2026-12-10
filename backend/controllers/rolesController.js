@@ -546,13 +546,16 @@ exports.setUserRoles = async (req, res) => {
 exports.getMe = async (req, res) => {
   try {
     const access = await getRequestAccess(req);
-    const rows = await query('SELECT ui_theme, ui_language FROM users WHERE id = ?', [req.user.id]);
+    const rows = await query('SELECT ui_theme, ui_language, ui_nav_layout FROM users WHERE id = ?', [
+      req.user.id
+    ]);
     const prefs = rows[0] || {};
     res.json({
       id: req.user.id,
       email: req.user.email,
       theme: prefs.ui_theme === 'dark' ? 'dark' : 'light',
       language: prefs.ui_language === 'en' ? 'en' : 'es',
+      navLayout: prefs.ui_nav_layout === 'left' ? 'left' : 'top',
       ...toPublicAccess(access)
     });
   } catch (err) {
@@ -565,7 +568,9 @@ exports.updatePreferences = async (req, res) => {
   try {
     const theme = req.body.theme === 'dark' || req.body.theme === 'light' ? req.body.theme : null;
     const language = req.body.language === 'en' || req.body.language === 'es' ? req.body.language : null;
-    if (!theme && !language) {
+    const navLayout =
+      req.body.navLayout === 'left' || req.body.navLayout === 'top' ? req.body.navLayout : null;
+    if (!theme && !language && !navLayout) {
       return res.status(400).json({ message: 'Nada para actualizar' });
     }
 
@@ -579,14 +584,21 @@ exports.updatePreferences = async (req, res) => {
       sets.push('ui_language = ?');
       params.push(language);
     }
+    if (navLayout) {
+      sets.push('ui_nav_layout = ?');
+      params.push(navLayout);
+    }
     params.push(req.user.id);
     await query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, params);
 
-    const rows = await query('SELECT ui_theme, ui_language FROM users WHERE id = ?', [req.user.id]);
+    const rows = await query('SELECT ui_theme, ui_language, ui_nav_layout FROM users WHERE id = ?', [
+      req.user.id
+    ]);
     const prefs = rows[0] || {};
     res.json({
       theme: prefs.ui_theme === 'dark' ? 'dark' : 'light',
-      language: prefs.ui_language === 'en' ? 'en' : 'es'
+      language: prefs.ui_language === 'en' ? 'en' : 'es',
+      navLayout: prefs.ui_nav_layout === 'left' ? 'left' : 'top'
     });
   } catch (err) {
     console.error('Error en updatePreferences:', err.code || err.message);

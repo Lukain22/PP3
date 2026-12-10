@@ -1728,7 +1728,7 @@ export default function TicketDetail() {
         <Box
           sx={{
             position: 'fixed',
-            left: 0,
+            left: { xs: 0, md: 'var(--pp3-sidebar-width, 0px)' },
             right: 0,
             bottom: 0,
             zIndex: (theme) => theme.zIndex.appBar,

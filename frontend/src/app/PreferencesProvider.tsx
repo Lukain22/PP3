@@ -8,6 +8,7 @@ import {
   readUiPreferences,
   subscribeUiPreferences,
   writeUiPreferences,
+  type NavLayout,
   type UiPreferences
 } from '../lib/uiPreferences';
 import { createAppTheme, type ThemeMode } from './theme';
@@ -16,6 +17,7 @@ interface PreferencesContextValue extends UiPreferences {
   t: (key: MessageKey) => string;
   setTheme: (theme: ThemeMode) => Promise<void>;
   setLanguage: (language: Language) => Promise<void>;
+  setNavLayout: (navLayout: NavLayout) => Promise<void>;
 }
 
 const PreferencesContext = createContext<PreferencesContextValue | null>(null);
@@ -66,6 +68,16 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
           await persist({ language: next });
         } catch (error) {
           writeUiPreferences({ language: previous });
+          throw error;
+        }
+      },
+      setNavLayout: async (next) => {
+        const previous = readUiPreferences().navLayout;
+        writeUiPreferences({ navLayout: next });
+        try {
+          await persist({ navLayout: next });
+        } catch (error) {
+          writeUiPreferences({ navLayout: previous });
           throw error;
         }
       }

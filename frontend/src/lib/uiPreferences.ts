@@ -1,14 +1,17 @@
 import type { Language } from './i18n';
 
+export type NavLayout = 'top' | 'left';
+
 export interface UiPreferences {
   theme: 'light' | 'dark';
   language: Language;
+  navLayout: NavLayout;
 }
 
 const STORAGE_KEY = 'pp3-ui';
 const CHANGE_EVENT = 'pp3-ui';
 
-const defaults: UiPreferences = { theme: 'light', language: 'es' };
+const defaults: UiPreferences = { theme: 'light', language: 'es', navLayout: 'top' };
 
 export function readUiPreferences(): UiPreferences {
   try {
@@ -17,7 +20,8 @@ export function readUiPreferences(): UiPreferences {
     const parsed = JSON.parse(raw) as Partial<UiPreferences>;
     return {
       theme: parsed.theme === 'dark' ? 'dark' : 'light',
-      language: parsed.language === 'en' ? 'en' : 'es'
+      language: parsed.language === 'en' ? 'en' : 'es',
+      navLayout: parsed.navLayout === 'left' ? 'left' : 'top'
     };
   } catch {
     return defaults;
