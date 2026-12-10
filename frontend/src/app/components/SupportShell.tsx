@@ -61,7 +61,7 @@ export default function SupportShell({
   const theme = useTheme();
   const { t } = usePreferences();
   const canCreateTicket = can('tickets.create');
-  const homeActive = pathname === '/dashboard';
+  const homeActive = pathname === '/dashboard' || pathname.startsWith('/dashboard/');
   const ticketsActive = pathname.startsWith('/tickets');
   const activeMark = theme.palette.mode === 'dark' ? '#fff' : theme.palette.text.primary;
   const logoSrc =

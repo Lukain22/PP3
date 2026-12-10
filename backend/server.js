@@ -15,6 +15,7 @@ const technicianRoutes = require('./routes/technicianRoutes');
 const viewsRoutes = require('./routes/viewsRoutes');
 const notificationsRoutes = require('./routes/notificationsRoutes');
 const solutionRoutes = require('./routes/solutionRoutes');
+const dashboardsRoutes = require('./routes/dashboardsRoutes');
 
 const app = express();
 
@@ -32,6 +33,7 @@ app.use('/technician', technicianRoutes);
 app.use('/views', viewsRoutes);
 app.use('/notifications', notificationsRoutes);
 app.use('/solutions', solutionRoutes);
+app.use('/dashboards', dashboardsRoutes);
 
 // Inicialización de la base de datos
 const { initDatabase } = require('./db/schema');

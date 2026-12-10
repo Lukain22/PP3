@@ -6,6 +6,7 @@ import LoginPage from './components/LoginPage';
 import ForgotPasswordPage from './components/ForgotPasswordPage';
 import ResetPasswordPage from './components/ResetPasswordPage';
 import Dashboard from './components/Dashboard';
+import DashboardBuilder from './components/DashboardBuilder';
 import TicketsList from './components/TicketsList';
 import CreateTicket from './components/CreateTicket';
 import Credits from './components/Credits';
@@ -94,6 +95,22 @@ export default function App() {
               element={
                 <RequireAuth>
                   <Dashboard />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/dashboard/new"
+              element={
+                <RequireAuth>
+                  <DashboardBuilder />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/dashboard/:id/edit"
+              element={
+                <RequireAuth>
+                  <DashboardBuilder />
                 </RequireAuth>
               }
             />

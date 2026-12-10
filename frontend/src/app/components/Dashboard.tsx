@@ -1,326 +1,278 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import {
+  Badge,
   Box,
-  Grid,
+  Button,
   Card,
   CardContent,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
+  Chip,
   CircularProgress,
+  Grid,
   IconButton,
-  Tooltip,
   Paper,
-  Typography,
-  TextField,
-  MenuItem
+  Popover,
+  Tooltip,
+  Typography
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
+import MenuIcon from '@mui/icons-material/Menu';
+import AddIcon from '@mui/icons-material/Add';
+import FilterListIcon from '@mui/icons-material/FilterList';
 import FileDownloadIcon from '@mui/icons-material/FileDownload';
-import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip as RechartsTooltip } from 'recharts';
+import EditIcon from '@mui/icons-material/Edit';
+import CloseIcon from '@mui/icons-material/Close';
 import { toast } from 'sonner';
 import SupportShell from './SupportShell';
-import StatusBadge from './StatusBadge';
-import { downloadDashboardPdf } from '../../lib/dashboardPdf';
-import { getTicketTypeLabel } from '../../lib/ticketTypes';
-import { getPriorityLabel, getSlaStatusLabel, isIncident } from '../../lib/sla';
-import { apiFetch } from '../../lib/api';
-import { getEmail, isAdmin, isStaff, isTechnician } from '../../lib/auth';
-import type { Group, Ticket } from '../../types/domain';
+import DashboardsDrawer from './DashboardsDrawer';
+import DashboardFiltersFields from './DashboardFiltersFields';
+import DashboardChartCard from './DashboardChartCard';
+import { downloadDashboardPdf, type DashboardPdfRow } from '../../lib/dashboardPdf';
+import { getEmail } from '../../lib/auth';
+import {
+  collectRowCharts,
+  countActiveFilters,
+  deleteDashboard,
+  emptyDashboardFilters,
+  fetchDashboardFilterOptions,
+  fetchDashboards,
+  getMetricLabel,
+  queryDashboardData,
+  type DashboardChartResult,
+  type DashboardFilterOptions,
+  type DashboardFilters,
+  type DashboardRecord,
+  type DashboardSummary
+} from '../../lib/dashboards';
+import { getTicketStatusLabel } from '../../lib/ticketStatus';
+import { getPriorityLabel } from '../../lib/sla';
 
-type DashboardScope = 'all' | 'groups' | 'mine';
-
-type ChartSlice = { name: string; value: number; color: string };
-
-const scopeSelectSx = {
-  width: { xs: '100%', sm: 260 },
-  maxWidth: 280,
-  flex: { xs: '1 1 160px', sm: '0 1 260px' },
-  '& .MuiInputBase-root': {
-    height: 30,
-    bgcolor: 'background.paper',
-    borderRadius: 1.5,
-    fontSize: '0.8125rem'
-  },
-  '& .MuiSelect-select': {
-    py: '0 !important',
-    minHeight: 'unset !important',
-    display: 'flex',
-    alignItems: 'center'
-  }
+const EMPTY_SUMMARY: DashboardSummary = {
+  total: 0,
+  open: 0,
+  inProgress: 0,
+  onHold: 0,
+  resolved: 0
 };
-
-const SCOPE_LABELS: Record<DashboardScope, string> = {
-  all: 'Todas las solicitudes',
-  groups: 'Por grupo',
-  mine: 'Mis solicitudes'
-};
-
-function countSlices(
-  tickets: Ticket[],
-  getKey: (ticket: Ticket) => string | null | undefined,
-  labels: Record<string, string>,
-  colors: Record<string, string>
-): ChartSlice[] {
-  const counts: Record<string, number> = {};
-
-  for (const ticket of tickets) {
-    const key = getKey(ticket);
-    if (!key) continue;
-    counts[key] = (counts[key] || 0) + 1;
-  }
-
-  return Object.entries(counts)
-    .map(([key, value]) => ({
-      name: labels[key] || key,
-      value,
-      color: colors[key] || '#64748b'
-    }))
-    .filter((slice) => slice.value > 0);
-}
-
-const GROUP_CHART_COLORS = [
-  '#1e3a5f',
-  '#1d4ed8',
-  '#047857',
-  '#b45309',
-  '#7c3aed',
-  '#db2777',
-  '#0891b2',
-  '#0d9488'
-];
-const GROUP_CHART_COLORS_DARK = [
-  '#93C5FD',
-  '#60A5FA',
-  '#34D399',
-  '#FBBF24',
-  '#A78BFA',
-  '#F472B6',
-  '#22D3EE',
-  '#2DD4BF'
-];
-
-function countByGroup(tickets: Ticket[], palette: string[]): ChartSlice[] {
-  const counts: Record<string, number> = {};
-
-  for (const ticket of tickets) {
-    const name = ticket.group_name?.trim() || 'Sin grupo';
-    counts[name] = (counts[name] || 0) + 1;
-  }
-
-  return Object.entries(counts)
-    .map(([name, value], index) => ({
-      name,
-      value,
-      color: name === 'Sin grupo' ? '#94a3b8' : palette[index % palette.length]
-    }))
-    .sort((a, b) => b.value - a.value);
-}
-
-function DistributionChart({ title, data }: { title: string; data: ChartSlice[] }) {
-  if (data.length === 0) return null;
-
-  return (
-    <Paper
-      elevation={0}
-      sx={{
-        border: '1px solid',
-        borderColor: 'divider',
-        borderRadius: 2,
-        bgcolor: 'background.paper',
-        boxShadow: '0 1px 2px rgba(15, 23, 42, 0.05)',
-        p: 2.5,
-        height: '100%'
-      }}
-    >
-      <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 2 }}>
-        {title}
-      </Typography>
-      <Box sx={{ height: 240 }}>
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Pie data={data} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label>
-              {data.map((entry) => (
-                <Cell key={entry.name} fill={entry.color} />
-              ))}
-            </Pie>
-            <RechartsTooltip />
-            <Legend />
-          </PieChart>
-        </ResponsiveContainer>
-      </Box>
-    </Paper>
-  );
-}
-
-function getDefaultScope(): DashboardScope {
-  if (isAdmin()) return 'all';
-  if (isTechnician()) return 'groups';
-  return 'mine';
-}
-
-function getScopeOptions(): DashboardScope[] {
-  if (isAdmin()) return ['all', 'groups', 'mine'];
-  if (isTechnician()) return ['groups', 'mine'];
-  return [];
-}
 
 export default function Dashboard() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const dark = useTheme().palette.mode === 'dark';
-  const staff = isStaff();
-  const scopeOptions = getScopeOptions();
 
-  const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [groups, setGroups] = useState<Group[]>([]);
-  const [scope, setScope] = useState<DashboardScope>(getDefaultScope);
-  const [groupId, setGroupId] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [predefined, setPredefined] = useState<DashboardRecord[]>([]);
+  const [custom, setCustom] = useState<DashboardRecord[]>([]);
+  const [activeDashboard, setActiveDashboard] = useState<DashboardRecord | null>(null);
+  const [loadingDashboards, setLoadingDashboards] = useState(true);
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const [filters, setFilters] = useState<DashboardFilters>(emptyDashboardFilters);
+  const [draftFilters, setDraftFilters] = useState<DashboardFilters>(emptyDashboardFilters);
+  const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
+  const [filterOptions, setFilterOptions] = useState<DashboardFilterOptions>({
+    groups: [],
+    technicians: []
+  });
+
+  const [summary, setSummary] = useState<DashboardSummary>(EMPTY_SUMMARY);
+  const [chartResults, setChartResults] = useState<Record<string, DashboardChartResult>>({});
+  const [loadingData, setLoadingData] = useState(true);
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    if (!staff || scope !== 'groups') {
-      setGroups([]);
-      return;
-    }
-
-    const token = localStorage.getItem('token');
-    if (!token) return;
-
-    const groupsPath = isAdmin() ? '/admin/groups' : '/technician/groups';
-    apiFetch(groupsPath)
-      .then(async (res) => (res.ok ? res.json() : []))
-      .then((data) => setGroups(Array.isArray(data) ? data : []))
-      .catch(() => setGroups([]));
-  }, [staff, scope]);
+    fetchDashboardFilterOptions()
+      .then(setFilterOptions)
+      .catch(() => setFilterOptions({ groups: [], technicians: [] }));
+  }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (!token) {
-      navigate('/');
-      return;
-    }
+    let cancelled = false;
+    setLoadingDashboards(true);
 
-    setLoading(true);
+    fetchDashboards()
+      .then((res) => {
+        if (cancelled) return;
+        setPredefined(res.predefined || []);
+        setCustom(res.custom || []);
 
-    const params = new URLSearchParams({ limit: '500' });
-    if (scope === 'groups' && groupId) {
-      params.set('group_id', groupId);
-    }
+        const all = [...(res.custom || []), ...(res.predefined || [])];
+        const requestedId = searchParams.get('id');
+        const matched =
+          (requestedId ? all.find((item) => String(item.id) === requestedId) : null) ||
+          res.predefined?.[0] ||
+          res.custom?.[0] ||
+          null;
 
-    let path = '/tickets';
-    if (scope === 'all') {
-      path = '/admin/tickets';
-    } else if (scope === 'groups') {
-      path = isAdmin() ? '/admin/tickets' : '/technician/tickets';
-    }
-
-    apiFetch(`${path}?${params}`)
-      .then(async (res) => {
-        if (res.status === 401) {
-          return null;
+        if (matched) {
+          setActiveDashboard(matched);
+          setFilters(matched.filters || {});
+          setDraftFilters(matched.filters || {});
         }
-        if (!res.ok) throw new Error();
-        return res.json();
       })
-      .then((data) => {
-        let rows = Array.isArray(data?.data) ? data.data : [];
-        if (scope === 'groups' && isAdmin() && !groupId) {
-          rows = rows.filter((ticket: Ticket) => ticket.group_id);
+      .catch((error) => {
+        if (!cancelled) {
+          toast.error(error instanceof Error ? error.message : 'No se pudieron cargar los tableros');
         }
-        setTickets(rows);
       })
-      .catch(() => setTickets([]))
-      .finally(() => setLoading(false));
-  }, [navigate, scope, groupId]);
+      .finally(() => {
+        if (!cancelled) setLoadingDashboards(false);
+      });
 
-  const stats = useMemo(
-    () => [
-      { label: 'Total', value: tickets.length, color: dark ? '#E2E8F0' : '#1e3a5f' },
-      {
-        label: 'Abiertos',
-        value: tickets.filter((t) => t.status === 'open').length,
-        color: dark ? '#93C5FD' : '#1E40AF'
-      },
-      {
-        label: 'En proceso',
-        value: tickets.filter((t) => t.status === 'in-progress').length,
-        color: dark ? '#A5B4FC' : '#3730A3'
-      },
-      {
-        label: 'Resueltos',
-        value: tickets.filter((t) => t.status === 'resolved').length,
-        color: dark ? '#6EE7B7' : '#047857'
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const allCharts = useMemo(
+    () => (activeDashboard ? collectRowCharts(activeDashboard.layout) : []),
+    [activeDashboard]
+  );
+
+  const filtersKey = useMemo(() => JSON.stringify(filters), [filters]);
+  const dashboardKey = activeDashboard ? `${activeDashboard.id}:${allCharts.map((c) => c.id).join(',')}` : '';
+
+  useEffect(() => {
+    if (!activeDashboard) return;
+    let cancelled = false;
+    setLoadingData(true);
+
+    queryDashboardData({
+      filters,
+      charts: allCharts.map((chart) => ({
+        id: chart.id,
+        metric: chart.metric,
+        chartType: chart.chartType
+      }))
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setSummary(res.summary || EMPTY_SUMMARY);
+        setChartResults(res.charts || {});
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          toast.error(error instanceof Error ? error.message : 'Error al consultar el tablero');
+          setSummary(EMPTY_SUMMARY);
+          setChartResults({});
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingData(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dashboardKey, filtersKey]);
+
+  const selectDashboard = (dashboard: DashboardRecord) => {
+    setActiveDashboard(dashboard);
+    setFilters(dashboard.filters || {});
+    setDraftFilters(dashboard.filters || {});
+    setSearchParams({ id: String(dashboard.id) }, { replace: true });
+  };
+
+  const handleDeleteDashboard = async (dashboard: DashboardRecord) => {
+    if (dashboard.is_predefined) return;
+    try {
+      await deleteDashboard(dashboard.id);
+      const nextCustom = custom.filter((item) => String(item.id) !== String(dashboard.id));
+      setCustom(nextCustom);
+      toast.success(`Tablero "${dashboard.name}" eliminado`);
+      if (activeDashboard && String(activeDashboard.id) === String(dashboard.id)) {
+        const fallback = predefined[0] || nextCustom[0] || null;
+        if (fallback) {
+          selectDashboard(fallback);
+        } else {
+          setActiveDashboard(null);
+        }
       }
-    ],
-    [tickets, dark]
-  );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo eliminar el tablero');
+    }
+  };
 
-  const formatDate = (date: string) =>
-    new Date(date).toLocaleDateString('es-ES', { month: 'short', day: 'numeric' });
+  const openFilterPopover = (anchor: HTMLElement) => {
+    setDraftFilters(filters);
+    setFilterAnchor(anchor);
+  };
 
-  const recentTickets = tickets.slice(0, 5);
+  const closeFilterPopover = () => {
+    setFilterAnchor(null);
+  };
 
-  const statusChartData = countSlices(
-    tickets,
-    (t) => t.status,
-    { open: 'Abiertos', 'in-progress': 'En proceso', 'on-hold': 'En espera', resolved: 'Resueltos' },
-    { open: '#60A5FA', 'in-progress': '#4F46E5', 'on-hold': '#94A3B8', resolved: '#34D399' }
-  );
+  const applyFilters = () => {
+    setFilters(draftFilters);
+    setFilterAnchor(null);
+  };
 
-  const typeChartData = countSlices(
-    tickets,
-    (t) => t.type || 'incident',
-    { incident: getTicketTypeLabel('incident'), requirement: getTicketTypeLabel('requirement') },
-    { incident: '#ef4444', requirement: '#3b82f6' }
-  );
+  const clearFilters = () => {
+    const empty = emptyDashboardFilters();
+    setDraftFilters(empty);
+    setFilters(empty);
+    setFilterAnchor(null);
+  };
 
-  const priorityChartData = countSlices(
-    tickets.filter((t) => isIncident(t.type)),
-    (t) => t.priority || 'medium',
-    { high: getPriorityLabel('high'), medium: getPriorityLabel('medium'), low: getPriorityLabel('low') },
-    { high: '#F87171', medium: '#FBBF24', low: '#38BDF8' }
-  );
+  const activeFiltersCount = countActiveFilters(filters);
 
-  const slaChartData = countSlices(
-    tickets.filter((t) => isIncident(t.type) && t.sla_status),
-    (t) => t.sla_status || undefined,
-    {
-      on_track: getSlaStatusLabel('on_track'),
-      at_risk: getSlaStatusLabel('at_risk'),
-      breached: getSlaStatusLabel('breached'),
-      met: getSlaStatusLabel('met'),
-      paused: getSlaStatusLabel('paused')
-    },
-    { on_track: '#34D399', at_risk: '#FB923C', breached: '#F87171', met: '#60A5FA', paused: '#94A3B8' }
-  );
-
-  const groupChartData =
-    scope === 'all' ? countByGroup(tickets, dark ? GROUP_CHART_COLORS_DARK : GROUP_CHART_COLORS) : [];
-
-  const charts = [
-    ...(groupChartData.length > 0 ? [{ title: 'Distribución por grupo', data: groupChartData }] : []),
-    { title: 'Distribución por estado', data: statusChartData },
-    { title: 'Distribución por tipo', data: typeChartData },
-    { title: 'Distribución por prioridad', data: priorityChartData },
-    { title: 'Distribución por SLA', data: slaChartData }
-  ].filter((chart) => chart.data.length > 0);
-
-  const scopeLabel =
-    scope === 'groups'
-      ? `${SCOPE_LABELS.groups}${groupId ? `: ${groups.find((group) => String(group.id) === groupId)?.name || 'Grupo'}` : ''}`
-      : SCOPE_LABELS[scope];
+  const filterSummaryText = useMemo(() => {
+    const parts: string[] = [];
+    if (filters.status?.length) {
+      parts.push(`Estado: ${filters.status.map(getTicketStatusLabel).join(', ')}`);
+    }
+    if (filters.priority?.length) {
+      parts.push(`Prioridad: ${filters.priority.map(getPriorityLabel).join(', ')}`);
+    }
+    if (filters.categories?.length) {
+      parts.push(`Categoría: ${filters.categories.join(', ')}`);
+    }
+    if (filters.group_ids?.length) {
+      const names = filters.group_ids.map(
+        (gid) => filterOptions.groups.find((g) => g.id === gid)?.name || `#${gid}`
+      );
+      parts.push(`Mesa de ayuda: ${names.join(', ')}`);
+    }
+    if (filters.technician_ids?.length) {
+      const names = filters.technician_ids.map((tid) =>
+        tid === 'unassigned'
+          ? 'Sin asignar'
+          : filterOptions.technicians.find((t) => t.id === tid)?.email || `#${tid}`
+      );
+      parts.push(`Técnico: ${names.join(', ')}`);
+    }
+    if (filters.date_from || filters.date_to) {
+      parts.push(`Creación: ${filters.date_from || '…'} a ${filters.date_to || '…'}`);
+    }
+    if (filters.resolved_from || filters.resolved_to) {
+      parts.push(`Resolución: ${filters.resolved_from || '…'} a ${filters.resolved_to || '…'}`);
+    }
+    return parts.length > 0 ? parts.join(' · ') : 'Sin filtros activos';
+  }, [filters, filterOptions]);
 
   const exportCharts = async () => {
+    if (!activeDashboard) return;
+    const pdfRows: DashboardPdfRow[] = activeDashboard.layout
+      .map((row) => ({
+        columns: row.columns,
+        charts: row.charts
+          .filter((chart): chart is NonNullable<typeof chart> => Boolean(chart))
+          .map((chart) => ({
+            title: chart.title?.trim() || getMetricLabel(chart.metric),
+            chartType: chart.chartType,
+            data: chartResults[chart.id]?.data || []
+          }))
+      }))
+      .filter((row) => row.charts.length > 0);
+
     setExporting(true);
     try {
       const name = await downloadDashboardPdf({
-        charts,
-        subtitle: scopeLabel,
+        title: activeDashboard.name,
+        rows: pdfRows,
+        subtitle: filterSummaryText,
         generatedBy: getEmail()
       });
       toast.success(`Archivo descargado: ${name}`);
@@ -331,20 +283,25 @@ export default function Dashboard() {
     }
   };
 
-  const exportButton = (
-    <Tooltip title="Exportar PDF">
-      <span>
-        <IconButton
-          aria-label="Exportar PDF"
-          color="primary"
-          onClick={() => void exportCharts()}
-          disabled={loading || exporting || charts.length === 0}
-        >
-          {exporting ? <CircularProgress size={18} /> : <FileDownloadIcon />}
-        </IconButton>
-      </span>
-    </Tooltip>
+  const stats = useMemo(
+    () => [
+      { label: 'Total', value: summary.total, color: dark ? '#E2E8F0' : '#1e3a5f' },
+      { label: 'Abiertos', value: summary.open, color: dark ? '#93C5FD' : '#1E40AF' },
+      { label: 'En proceso', value: summary.inProgress, color: dark ? '#A5B4FC' : '#3730A3' },
+      { label: 'En espera', value: summary.onHold, color: dark ? '#CBD5E1' : '#475569' },
+      { label: 'Resueltos', value: summary.resolved, color: dark ? '#6EE7B7' : '#047857' }
+    ],
+    [summary, dark]
   );
+
+  const iconButtonOutlineSx = {
+    border: '1px solid',
+    borderColor: 'divider',
+    borderRadius: 1.5,
+    bgcolor: 'background.paper',
+    width: 36,
+    height: 36
+  };
 
   return (
     <SupportShell
@@ -357,63 +314,133 @@ export default function Dashboard() {
           sx={{
             display: 'flex',
             alignItems: 'center',
-            gap: 1.5,
+            gap: 1,
             width: '100%',
             minWidth: 0,
-            minHeight: 40,
-            '& .MuiInputBase-root': { minHeight: 30 }
+            minHeight: 40
           }}
         >
-          {staff && (
-            <>
-              <TextField
-                select
+          {/* Botón de 3 rayas -> Tableros del usuario */}
+          <Tooltip title="Tableros del usuario">
+            <IconButton
+              aria-label="Tableros del usuario"
+              size="small"
+              onClick={() => setDrawerOpen(true)}
+              sx={iconButtonOutlineSx}
+            >
+              <MenuIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+
+          {/* Al lado, botón "+" -> Creador de dashboard */}
+          <Tooltip title="Crear nuevo dashboard">
+            <IconButton
+              aria-label="Crear nuevo dashboard"
+              size="small"
+              color="primary"
+              onClick={() => navigate('/dashboard/new')}
+              sx={iconButtonOutlineSx}
+            >
+              <AddIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+
+          {activeDashboard && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, ml: 0.5 }}>
+              <Chip
+                label={activeDashboard.name}
                 size="small"
-                value={scope}
-                onChange={(e) => {
-                  setScope(e.target.value as DashboardScope);
-                  setGroupId('');
+                variant="outlined"
+                onClick={() => setDrawerOpen(true)}
+                sx={{
+                  maxWidth: { xs: 160, sm: 280 },
+                  fontWeight: 600,
+                  bgcolor: 'background.paper'
                 }}
-                sx={scopeSelectSx}
-                slotProps={{
-                  select: { inputProps: { 'aria-label': 'Ver' } }
-                }}
-              >
-                {scopeOptions.map((option) => (
-                  <MenuItem key={option} value={option}>
-                    {SCOPE_LABELS[option]}
-                  </MenuItem>
-                ))}
-              </TextField>
-              {scope === 'groups' && (
-                <TextField
-                  select
-                  size="small"
-                  value={groupId}
-                  onChange={(e) => setGroupId(e.target.value)}
-                  sx={scopeSelectSx}
-                  slotProps={{
-                    select: { inputProps: { 'aria-label': 'Grupo' } }
-                  }}
-                >
-                  <MenuItem value="">{isTechnician() ? 'Todos mis grupos' : 'Todos los grupos'}</MenuItem>
-                  {groups.map((group) => (
-                    <MenuItem key={group.id} value={String(group.id)}>
-                      {group.name}
-                    </MenuItem>
-                  ))}
-                </TextField>
+              />
+              {!activeDashboard.is_predefined && (
+                <Tooltip title="Editar este tablero">
+                  <IconButton
+                    size="small"
+                    aria-label="Editar este tablero"
+                    onClick={() => navigate(`/dashboard/${activeDashboard.id}/edit`)}
+                  >
+                    <EditIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
               )}
-            </>
+            </Box>
           )}
+
           <Box sx={{ flex: 1 }} />
-          {exportButton}
+
+          {/* A la izquierda del botón exportar PDF, botón de filtro */}
+          <Tooltip title="Filtrar datos del tablero">
+            <IconButton
+              aria-label="Filtrar"
+              size="small"
+              color={activeFiltersCount > 0 ? 'primary' : 'default'}
+              onClick={(e) => openFilterPopover(e.currentTarget)}
+              sx={{
+                ...iconButtonOutlineSx,
+                ...(activeFiltersCount > 0 && { borderColor: 'primary.main' })
+              }}
+            >
+              <Badge badgeContent={activeFiltersCount} color="primary">
+                <FilterListIcon fontSize="small" />
+              </Badge>
+            </IconButton>
+          </Tooltip>
+
+          {/* Exportar a PDF */}
+          <Tooltip title="Exportar PDF">
+            <span>
+              <IconButton
+                aria-label="Exportar PDF"
+                color="primary"
+                size="small"
+                onClick={() => void exportCharts()}
+                disabled={loadingData || exporting || allCharts.length === 0}
+                sx={iconButtonOutlineSx}
+              >
+                {exporting ? <CircularProgress size={16} /> : <FileDownloadIcon fontSize="small" />}
+              </IconButton>
+            </span>
+          </Tooltip>
         </Box>
       }
     >
+      {/* Resumen de filtros activos */}
+      {activeFiltersCount > 0 && (
+        <Box
+          sx={{
+            mb: 2,
+            px: 1.75,
+            py: 1,
+            borderRadius: 2,
+            border: '1px solid',
+            borderColor: 'divider',
+            bgcolor: 'background.paper',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1.5,
+            flexWrap: 'wrap'
+          }}
+        >
+          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500 }}>
+            Filtros activos: {filterSummaryText}
+          </Typography>
+          <Button size="small" color="inherit" onClick={clearFilters} sx={{ py: 0.25 }}>
+            Limpiar filtros
+          </Button>
+        </Box>
+      )}
+
+      {/* Tarjetas KPI */}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {stats.map((stat) => (
-          <Grid size={{ xs: 6, md: 3 }} key={stat.label}>
+          <Grid size={{ xs: 6, sm: 4, md: 2.4 }} key={stat.label}>
             <Card
               elevation={0}
               sx={{
@@ -424,7 +451,7 @@ export default function Dashboard() {
                 boxShadow: '0 1px 2px rgba(15, 23, 42, 0.05)'
               }}
             >
-              <CardContent sx={{ py: 2, px: 2.5 }}>
+              <CardContent sx={{ py: 2, px: 2.25 }}>
                 <Typography
                   variant="caption"
                   color="text.secondary"
@@ -433,7 +460,7 @@ export default function Dashboard() {
                   {stat.label}
                 </Typography>
                 <Typography variant="h4" sx={{ fontWeight: 700, mt: 0.5, color: stat.color }}>
-                  {loading ? '—' : stat.value}
+                  {loadingData ? '—' : stat.value}
                 </Typography>
               </CardContent>
             </Card>
@@ -441,74 +468,141 @@ export default function Dashboard() {
         ))}
       </Grid>
 
-      {!loading && charts.length > 0 && (
-        <Grid container spacing={2} sx={{ mb: 3 }}>
-          {charts.map((chart) => (
-            <Grid size={{ xs: 12, md: 6 }} key={chart.title}>
-              <DistributionChart title={chart.title} data={chart.data} />
-            </Grid>
-          ))}
-        </Grid>
+      {/* Filas de gráficos del tablero activo */}
+      {loadingDashboards ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
+          <CircularProgress />
+        </Box>
+      ) : !activeDashboard || allCharts.length === 0 ? (
+        <Paper
+          elevation={0}
+          sx={{
+            p: 4,
+            borderRadius: 2,
+            border: '1px solid',
+            borderColor: 'divider',
+            bgcolor: 'background.paper',
+            textAlign: 'center'
+          }}
+        >
+          <Typography variant="body1" sx={{ fontWeight: 600, mb: 0.75 }}>
+            Este tablero aún no tiene gráficos configurados
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Creá un tablero nuevo o elegí uno de los tableros predefinidos desde el menú.
+          </Typography>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/dashboard/new')}>
+            Crear nuevo dashboard
+          </Button>
+        </Paper>
+      ) : (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, pb: 3 }}>
+          {activeDashboard.layout.map((row) => {
+            const rowCharts = row.charts.filter((c): c is NonNullable<typeof c> => Boolean(c));
+            if (rowCharts.length === 0) return null;
+            const isFullWidth = row.columns === 1 || rowCharts.length === 1;
+
+            return (
+              <Grid container spacing={2} key={row.id}>
+                {rowCharts.map((chart) => (
+                  <Grid size={isFullWidth ? { xs: 12 } : { xs: 12, md: 6 }} key={chart.id}>
+                    <DashboardChartCard
+                      chart={chart}
+                      data={chartResults[chart.id]?.data || []}
+                      note={chartResults[chart.id]?.note}
+                      loading={loadingData}
+                      height={isFullWidth ? 300 : 260}
+                    />
+                  </Grid>
+                ))}
+              </Grid>
+            );
+          })}
+        </Box>
       )}
 
-      <Paper
-        elevation={0}
-        sx={{
-          border: '1px solid',
-          borderColor: 'divider',
-          borderRadius: 2,
-          bgcolor: 'background.paper',
-          boxShadow: '0 1px 2px rgba(15, 23, 42, 0.05)',
-          overflow: 'hidden'
+      {/* Ventana de Tableros del usuario */}
+      <DashboardsDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        predefined={predefined}
+        custom={custom}
+        activeId={activeDashboard?.id ?? null}
+        onSelect={selectDashboard}
+        onCreateNew={() => navigate('/dashboard/new')}
+        onEdit={(dashboard) => navigate(`/dashboard/${dashboard.id}/edit`)}
+        onDelete={(dashboard) => void handleDeleteDashboard(dashboard)}
+      />
+
+      {/* Popover de filtros del tablero */}
+      <Popover
+        open={Boolean(filterAnchor)}
+        anchorEl={filterAnchor}
+        onClose={closeFilterPopover}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{
+          paper: {
+            sx: {
+              width: { xs: 'calc(100vw - 24px)', sm: 580 },
+              maxWidth: 'calc(100vw - 24px)',
+              p: 2.25,
+              mt: 1,
+              borderRadius: 2,
+              border: '1px solid',
+              borderColor: 'divider'
+            }
+          }
         }}
       >
         <Box
-          sx={{ px: 2.5, py: 2, borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'action.hover' }}
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            mb: 2
+          }}
         >
           <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-            Actividad reciente
+            Filtros del tablero
           </Typography>
+          <IconButton size="small" onClick={closeFilterPopover} aria-label="Cerrar filtros">
+            <CloseIcon fontSize="small" />
+          </IconButton>
         </Box>
-        {loading ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-            <CircularProgress size={32} />
+
+        <DashboardFiltersFields
+          value={draftFilters}
+          onChange={setDraftFilters}
+          options={filterOptions}
+          compact
+        />
+
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1,
+            mt: 2.5,
+            pt: 1.5,
+            borderTop: '1px solid',
+            borderColor: 'divider'
+          }}
+        >
+          <Button size="small" color="inherit" onClick={clearFilters}>
+            Limpiar todo
+          </Button>
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            <Button size="small" color="inherit" onClick={closeFilterPopover}>
+              Cancelar
+            </Button>
+            <Button size="small" variant="contained" onClick={applyFilters}>
+              Aplicar filtros
+            </Button>
           </Box>
-        ) : recentTickets.length === 0 ? (
-          <Box sx={{ p: 3, textAlign: 'center' }}>
-            <Typography color="text.secondary">No hay solicitudes recientes</Typography>
-          </Box>
-        ) : (
-          <TableContainer sx={{ overflowX: 'auto' }}>
-            <Table size="small" sx={{ minWidth: 640 }}>
-              <TableHead>
-                <TableRow>
-                  <TableCell sx={{ fontWeight: 600 }}>ID</TableCell>
-                  <TableCell sx={{ fontWeight: 600, minWidth: 240 }}>Título</TableCell>
-                  <TableCell sx={{ fontWeight: 600, minWidth: 120 }}>Estado</TableCell>
-                  <TableCell sx={{ fontWeight: 600, minWidth: 120 }}>Fecha</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {recentTickets.map((ticket) => (
-                  <TableRow
-                    key={ticket.id}
-                    hover
-                    sx={{ cursor: 'pointer' }}
-                    onClick={() => navigate(`/tickets/${ticket.id}`)}
-                  >
-                    <TableCell>{ticket.id}</TableCell>
-                    <TableCell sx={{ wordBreak: 'break-word' }}>{ticket.title}</TableCell>
-                    <TableCell>
-                      <StatusBadge kind="status" value={ticket.status} />
-                    </TableCell>
-                    <TableCell>{formatDate(ticket.created_at)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-      </Paper>
+        </Box>
+      </Popover>
     </SupportShell>
   );
 }

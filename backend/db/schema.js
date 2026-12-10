@@ -12,6 +12,7 @@ const {
 const { initPasswordResetTokensTable } = require('../utils/passwordReset');
 const { initRbac } = require('../rbac/service');
 const { initSolutionsTables } = require('../utils/solutions');
+const { initDashboardsTable } = require('../utils/dashboards');
 const db = require('./db');
 
 const initTicketsTable = () => {
@@ -201,6 +202,7 @@ const initDatabase = () => {
               initPasswordResetTokensTable();
               initRbac();
               initSolutionsTables();
+              initDashboardsTable();
               runTicketMigrations();
             }
           )
