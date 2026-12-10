@@ -294,7 +294,9 @@ const runCreateTicket = (req, res) => {
               user_id: req.user.id,
               group_id: defaultGroupId,
               technician_id: null,
-              type: ticketType
+              type: ticketType,
+              status: ticketStatus,
+              priority: ticketPriority
             },
             req.user.id
           );

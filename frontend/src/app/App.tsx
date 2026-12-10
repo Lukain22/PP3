@@ -21,6 +21,8 @@ import AdminRoles from './components/AdminRoles';
 import AdminRoleDetail from './components/AdminRoleDetail';
 import AdminSolutions from './components/AdminSolutions';
 import AdminViews from './components/AdminViews';
+import AdminNotifications from './components/AdminNotifications';
+import AdminNotificationDetail from './components/AdminNotificationDetail';
 import AdminSolutionForm from './components/AdminSolutionForm';
 import { getToken, isAdmin, isTechnician, can, refreshAccess, getHomePath } from '../lib/auth';
 import { usePreferences } from './PreferencesProvider';
@@ -226,6 +228,30 @@ export default function App() {
                 <RequireAdmin>
                   <AdminViews />
                 </RequireAdmin>
+              }
+            />
+            <Route
+              path="/admin/notifications"
+              element={
+                <RequirePermission code="admin.notifications">
+                  <AdminNotifications />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="/admin/notifications/new"
+              element={
+                <RequirePermission code="admin.notifications">
+                  <AdminNotificationDetail />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="/admin/notifications/:id"
+              element={
+                <RequirePermission code="admin.notifications">
+                  <AdminNotificationDetail />
+                </RequirePermission>
               }
             />
             <Route

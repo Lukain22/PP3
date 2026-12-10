@@ -67,3 +67,61 @@ export interface SlaPolicy {
   response_hours: number;
   resolution_hours: number;
 }
+
+export interface NotificationRecipients {
+  targets: string[];
+  group_ids: number[];
+  role_ids: number[];
+  user_ids: number[];
+}
+
+export interface NotificationConditions {
+  ticket_types: string[];
+  priorities: string[];
+  statuses: string[];
+  group_ids: number[];
+}
+
+export interface NotificationRule {
+  id: number;
+  code: string;
+  name: string;
+  description: string | null;
+  event_type: string;
+  title_template: string;
+  message_template: string;
+  recipients: NotificationRecipients;
+  conditions: NotificationConditions;
+  channel_in_app: boolean;
+  channel_email: boolean;
+  allow_self: boolean;
+  is_active: boolean;
+  is_system: boolean;
+  created_by: number | null;
+  created_by_email: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationCatalogItem {
+  code: string;
+  label: string;
+  description: string;
+}
+
+export interface NotificationVariableOption {
+  key: string;
+  token: string;
+  label: string;
+  sample: string;
+}
+
+export interface NotificationOptions {
+  events: NotificationCatalogItem[];
+  targets: NotificationCatalogItem[];
+  variables: NotificationVariableOption[];
+  groups: { id: number; name: string }[];
+  roles: { id: number; name: string; code: string; is_active: boolean }[];
+  users: { id: number; email: string; role: string }[];
+  mail_configured: boolean;
+}

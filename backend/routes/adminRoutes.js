@@ -32,6 +32,16 @@ const {
 
 const { getSlaPolicies, updateSlaPolicies } = require('../controllers/slaController');
 const {
+  getNotificationOptions,
+  listNotificationRules,
+  getNotificationRule,
+  createNotificationRule,
+  updateNotificationRule,
+  duplicateNotificationRule,
+  resetNotificationRule,
+  deleteNotificationRule
+} = require('../controllers/notificationRulesController');
+const {
   getGroups,
   getGroupById,
   getTechnicians,
@@ -86,6 +96,15 @@ router.patch('/users/:id/role', requirePermission('admin.users'), updateUserRole
 
 router.get('/sla-policies', requirePermission('admin.settings'), getSlaPolicies);
 router.put('/sla-policies', requirePermission('admin.settings'), updateSlaPolicies);
+
+router.get('/notifications/options', requirePermission('admin.notifications'), getNotificationOptions);
+router.get('/notifications', requirePermission('admin.notifications'), listNotificationRules);
+router.post('/notifications', requirePermission('admin.notifications'), createNotificationRule);
+router.get('/notifications/:id', requirePermission('admin.notifications'), getNotificationRule);
+router.patch('/notifications/:id', requirePermission('admin.notifications'), updateNotificationRule);
+router.post('/notifications/:id/duplicate', requirePermission('admin.notifications'), duplicateNotificationRule);
+router.post('/notifications/:id/reset', requirePermission('admin.notifications'), resetNotificationRule);
+router.delete('/notifications/:id', requirePermission('admin.notifications'), deleteNotificationRule);
 
 router.get('/groups', requirePermission('admin.groups'), getGroups);
 router.get('/groups/technicians', requirePermission('admin.groups'), getTechnicians);

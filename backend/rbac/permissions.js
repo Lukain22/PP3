@@ -155,6 +155,13 @@ const PERMISSIONS = [
     description: 'Cambiar la configuración general, incluido el SLA',
     sort: 70
   },
+  {
+    code: 'admin.notifications',
+    module: 'admin',
+    name: 'Gestionar notificaciones',
+    description: 'Crear, editar y administrar reglas de notificación del sistema',
+    sort: 75
+  },
 
   {
     code: 'kb.create',

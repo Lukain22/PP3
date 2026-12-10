@@ -1,5 +1,17 @@
 const db = require('../db/db');
 const { computeSlaStatus } = require('./sla');
+const { isMailConfigured, sendMail } = require('./mailer');
+const {
+  STATUS_LABELS,
+  PRIORITY_LABELS,
+  TYPE_LABELS,
+  SYSTEM_NOTIFICATION_RULES,
+  matchesConditions,
+  buildTemplateVars,
+  renderTemplate,
+  mapRuleRow,
+  buildEmailHtml
+} = require('./notificationRules');
 
 const IMPORTANT_FIELDS = [
   'status',
@@ -15,22 +27,92 @@ const IMPORTANT_FIELDS = [
 
 const DUE_CHECK_MS = 10 * 60 * 1000;
 
-const STATUS_LABELS = {
-  open: 'Abierto',
-  'in-progress': 'En proceso',
-  'on-hold': 'En espera',
-  resolved: 'Resuelto'
+const query = (sql, params = []) =>
+  new Promise((resolve, reject) => {
+    db.query(sql, params, (err, rows) => {
+      if (err) reject(err);
+      else resolve(rows);
+    });
+  });
+
+const seedSystemNotificationRules = async () => {
+  for (const rule of SYSTEM_NOTIFICATION_RULES) {
+    try {
+      await query(
+        `INSERT IGNORE INTO notification_rules (
+           code, name, description, event_type, title_template, message_template,
+           recipients, conditions, channel_in_app, channel_email, allow_self, is_active, is_system
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+        [
+          rule.code,
+          rule.name,
+          rule.description,
+          rule.event_type,
+          rule.title_template,
+          rule.message_template,
+          JSON.stringify(rule.recipients),
+          JSON.stringify(rule.conditions),
+          rule.channel_in_app ? 1 : 0,
+          rule.channel_email ? 1 : 0,
+          rule.allow_self ? 1 : 0,
+          rule.is_active ? 1 : 0
+        ]
+      );
+    } catch (err) {
+      console.error(`Error sembrando regla de notificación ${rule.code}:`, err.code || err.message);
+    }
+  }
 };
 
-const PRIORITY_LABELS = {
-  low: 'Baja',
-  medium: 'Media',
-  high: 'Alta'
-};
+const initNotificationRulesTable = () => {
+  const sql = `
+    CREATE TABLE IF NOT EXISTS notification_rules (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      code VARCHAR(80) NOT NULL UNIQUE,
+      name VARCHAR(150) NOT NULL,
+      description VARCHAR(300) NULL DEFAULT NULL,
+      event_type VARCHAR(50) NOT NULL,
+      title_template VARCHAR(255) NOT NULL,
+      message_template TEXT NOT NULL,
+      recipients JSON NOT NULL,
+      conditions JSON NULL DEFAULT NULL,
+      channel_in_app TINYINT(1) NOT NULL DEFAULT 1,
+      channel_email TINYINT(1) NOT NULL DEFAULT 0,
+      allow_self TINYINT(1) NOT NULL DEFAULT 0,
+      is_active TINYINT(1) NOT NULL DEFAULT 1,
+      is_system TINYINT(1) NOT NULL DEFAULT 0,
+      created_by INT NULL DEFAULT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+      INDEX idx_notification_rules_event_active (event_type, is_active)
+    )
+  `;
 
-const TYPE_LABELS = {
-  incident: 'Incidente',
-  requirement: 'Requerimiento'
+  db.query(sql, (err) => {
+    if (err) {
+      console.error('Error creando tabla notification_rules:', err.code || err);
+      return;
+    }
+    console.log('Tabla notification_rules lista');
+    seedSystemNotificationRules();
+    db.query(
+      `CREATE TABLE IF NOT EXISTS notification_sla_sent (
+        rule_id INT NOT NULL,
+        ticket_id INT NOT NULL,
+        due_key VARCHAR(64) NOT NULL,
+        sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (rule_id, ticket_id, due_key),
+        FOREIGN KEY (rule_id) REFERENCES notification_rules(id) ON DELETE CASCADE,
+        FOREIGN KEY (ticket_id) REFERENCES tickets(id) ON DELETE CASCADE
+      )`,
+      (slaErr) => {
+        if (slaErr) {
+          console.error('Error creando tabla notification_sla_sent:', slaErr.code || slaErr);
+        }
+      }
+    );
+  });
 };
 
 const initNotificationsTable = () => {
@@ -39,6 +121,7 @@ const initNotificationsTable = () => {
       id INT AUTO_INCREMENT PRIMARY KEY,
       user_id INT NOT NULL,
       ticket_id INT NOT NULL,
+      rule_id INT NULL DEFAULT NULL,
       type VARCHAR(50) NOT NULL,
       title VARCHAR(255) NOT NULL,
       message TEXT NOT NULL,
@@ -58,18 +141,33 @@ const initNotificationsTable = () => {
       console.error('Error creando tabla notifications:', err.code || err);
     } else {
       console.log('Tabla notifications lista');
+      db.query('ALTER TABLE notifications ADD COLUMN rule_id INT NULL DEFAULT NULL', (alterErr) => {
+        if (alterErr && alterErr.errno !== 1060) {
+          console.error('Error migrando rule_id en notifications:', alterErr.code || alterErr);
+        }
+      });
     }
+    initNotificationRulesTable();
   });
 };
 
-const createNotification = ({ userId, ticketId, type, title, message, actorUserId, allowSelf = false }) => {
+const createNotification = ({
+  userId,
+  ticketId,
+  ruleId = null,
+  type,
+  title,
+  message,
+  actorUserId,
+  allowSelf = false
+}) => {
   if (!userId || !ticketId || !type || !title || !message) return;
   if (!allowSelf && actorUserId && Number(userId) === Number(actorUserId)) return;
 
   db.query(
-    `INSERT INTO notifications (user_id, ticket_id, type, title, message, actor_user_id)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [userId, ticketId, type, title, message, actorUserId || null],
+    `INSERT INTO notifications (user_id, ticket_id, rule_id, type, title, message, actor_user_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [userId, ticketId, ruleId || null, type, title, message, actorUserId || null],
     (err) => {
       if (err) {
         console.error('Error creando notificación:', err.code || err);
@@ -105,50 +203,6 @@ const formatFieldChange = (field, oldVal, newVal) => {
   }
 };
 
-const clipTitle = (title) => {
-  const text = String(title || '').trim() || 'Ticket';
-  return text.length > 120 ? `${text.slice(0, 117)}...` : text;
-};
-
-const notifyUsers = (userIds, payload) => {
-  [...new Set(userIds.map((id) => Number(id)).filter((id) => id > 0))].forEach((userId) => {
-    createNotification({ ...payload, userId });
-  });
-};
-
-const loadWatchers = (ticket, callback) => {
-  const ids = new Set();
-  if (ticket.user_id) ids.add(Number(ticket.user_id));
-  if (ticket.technician_id) ids.add(Number(ticket.technician_id));
-
-  const finish = (extraIds) => {
-    extraIds.forEach((id) => ids.add(Number(id)));
-    callback([...ids].filter((id) => id > 0));
-  };
-
-  if (ticket.technician_id || !ticket.group_id) {
-    if (ticket.technician_id || ticket.user_id) {
-      finish([]);
-      return;
-    }
-    db.query("SELECT id FROM users WHERE role = 'admin'", (err, rows) => {
-      finish(err || !rows ? [] : rows.map((row) => row.id));
-    });
-    return;
-  }
-
-  db.query('SELECT user_id FROM user_groups WHERE group_id = ?', [ticket.group_id], (err, rows) => {
-    const members = !err && rows ? rows.map((row) => row.user_id) : [];
-    if (members.length) {
-      finish(members);
-      return;
-    }
-    db.query("SELECT id FROM users WHERE role = 'admin'", (adminErr, admins) => {
-      finish(!adminErr && admins ? admins.map((row) => row.id) : []);
-    });
-  });
-};
-
 const formatDueLabel = (value) => {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return '';
@@ -161,28 +215,192 @@ const formatDueLabel = (value) => {
   });
 };
 
-const notifyTicketCreated = (ticket, actorUserId) => {
-  if (ticket.user_id) {
-    createNotification({
-      userId: ticket.user_id,
-      ticketId: ticket.id,
-      type: 'ticket_created',
-      title: `Ticket creado: "${clipTitle(ticket.title)}"`,
-      message: 'Tu solicitud quedó registrada.',
-      actorUserId,
-      allowSelf: true
+const loadWatchersAsync = async (ticket) => {
+  const ids = new Set();
+  if (ticket.user_id) ids.add(Number(ticket.user_id));
+  if (ticket.technician_id) ids.add(Number(ticket.technician_id));
+
+  if (ticket.technician_id || !ticket.group_id) {
+    if (ticket.technician_id || ticket.user_id) {
+      return [...ids].filter((id) => id > 0);
+    }
+    const admins = await query("SELECT id FROM users WHERE role = 'admin'");
+    admins.forEach((row) => ids.add(Number(row.id)));
+    return [...ids].filter((id) => id > 0);
+  }
+
+  const members = await query('SELECT user_id FROM user_groups WHERE group_id = ?', [ticket.group_id]);
+  if (members.length) {
+    members.forEach((row) => ids.add(Number(row.user_id)));
+    return [...ids].filter((id) => id > 0);
+  }
+
+  const admins = await query("SELECT id FROM users WHERE role = 'admin'");
+  admins.forEach((row) => ids.add(Number(row.id)));
+  return [...ids].filter((id) => id > 0);
+};
+
+const resolveRecipientsAsync = async (recipients, ticket) => {
+  const ids = new Set();
+  const targets = recipients?.targets || [];
+
+  if (targets.includes('requester') && ticket.user_id) {
+    ids.add(Number(ticket.user_id));
+  }
+  if (targets.includes('technician') && ticket.technician_id) {
+    ids.add(Number(ticket.technician_id));
+  }
+  if (targets.includes('watchers')) {
+    const watchers = await loadWatchersAsync(ticket);
+    watchers.forEach((id) => ids.add(id));
+  }
+  if (targets.includes('group_members') && ticket.group_id) {
+    const rows = await query('SELECT user_id FROM user_groups WHERE group_id = ?', [ticket.group_id]);
+    rows.forEach((row) => ids.add(Number(row.user_id)));
+  }
+  if (targets.includes('admins')) {
+    const rows = await query(
+      `SELECT DISTINCT u.id
+       FROM users u
+       LEFT JOIN user_roles ur ON ur.user_id = u.id
+       LEFT JOIN roles r ON r.id = ur.role_id AND r.is_active = 1
+       WHERE u.role = 'admin' OR r.code = 'administrador'`
+    );
+    rows.forEach((row) => ids.add(Number(row.id)));
+  }
+
+  const groupIds = recipients?.group_ids || [];
+  if (groupIds.length) {
+    const placeholders = groupIds.map(() => '?').join(',');
+    const rows = await query(`SELECT DISTINCT user_id FROM user_groups WHERE group_id IN (${placeholders})`, groupIds);
+    rows.forEach((row) => ids.add(Number(row.user_id)));
+  }
+
+  const roleIds = recipients?.role_ids || [];
+  if (roleIds.length) {
+    const placeholders = roleIds.map(() => '?').join(',');
+    const rows = await query(
+      `SELECT DISTINCT ur.user_id
+       FROM user_roles ur
+       JOIN roles r ON r.id = ur.role_id
+       WHERE ur.role_id IN (${placeholders}) AND r.is_active = 1`,
+      roleIds
+    );
+    rows.forEach((row) => ids.add(Number(row.user_id)));
+  }
+
+  const userIds = recipients?.user_ids || [];
+  userIds.forEach((id) => {
+    const num = Number(id);
+    if (num > 0) ids.add(num);
+  });
+
+  return [...ids].filter((id) => Number.isInteger(id) && id > 0);
+};
+
+const sendEmailToUsers = async (userIds, { title, message, ticketId }) => {
+  if (!userIds.length || !isMailConfigured()) return;
+
+  try {
+    const placeholders = userIds.map(() => '?').join(',');
+    const rows = await query(`SELECT email FROM users WHERE id IN (${placeholders}) AND email IS NOT NULL`, userIds);
+    const emails = [...new Set(rows.map((row) => String(row.email || '').trim()).filter(Boolean))];
+    if (!emails.length) return;
+
+    const html = buildEmailHtml({ title, message, ticketId });
+    const baseUrl = String(process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
+    const text = ticketId ? `${title}\n\n${message}\n\nVer ticket: ${baseUrl}/tickets/${ticketId}` : `${title}\n\n${message}`;
+
+    await Promise.allSettled(
+      emails.map((to) =>
+        sendMail({ to, subject: title, text, html }).catch((err) => {
+          console.error(`Error enviando notificación por email a ${to}:`, err.code || err.message);
+        })
+      )
+    );
+  } catch (err) {
+    console.error('Error preparando envío de email de notificación:', err.code || err.message);
+  }
+};
+
+const resolveGroupName = async (ticket, rules) => {
+  if (ticket.group_name) return ticket.group_name;
+  if (!ticket.group_id) return '—';
+  const needsGroupName = rules.some(
+    (rule) =>
+      String(rule.title_template || '').includes('group_name') ||
+      String(rule.message_template || '').includes('group_name')
+  );
+  if (!needsGroupName) return '—';
+  try {
+    const rows = await query('SELECT name FROM `groups` WHERE id = ? LIMIT 1', [ticket.group_id]);
+    return rows[0]?.name || '—';
+  } catch {
+    return '—';
+  }
+};
+
+const deliverRuleForTicket = async (rule, ticket, actorUserId, vars) => {
+  const title = renderTemplate(rule.title_template, vars).trim().slice(0, 255);
+  const message = renderTemplate(rule.message_template, vars).trim();
+  if (!title || !message) return;
+
+  const recipientIds = await resolveRecipientsAsync(rule.recipients, ticket);
+  const finalUserIds = rule.allow_self
+    ? recipientIds
+    : recipientIds.filter((id) => !actorUserId || Number(id) !== Number(actorUserId));
+
+  if (!finalUserIds.length) return;
+
+  if (rule.channel_in_app) {
+    finalUserIds.forEach((userId) => {
+      createNotification({
+        userId,
+        ticketId: ticket.id,
+        ruleId: rule.id,
+        type: rule.event_type,
+        title,
+        message,
+        actorUserId,
+        allowSelf: true
+      });
     });
   }
 
-  loadWatchers(ticket, (userIds) => {
-    notifyUsers(userIds, {
-      ticketId: ticket.id,
-      type: 'ticket_created',
-      title: `Nuevo ticket: "${clipTitle(ticket.title)}"`,
-      message: 'Se creó una solicitud en tu grupo.',
-      actorUserId
-    });
-  });
+  if (rule.channel_email) {
+    sendEmailToUsers(finalUserIds, { title, message, ticketId: ticket.id });
+  }
+};
+
+const dispatchEvent = async (eventType, ticket, actorUserId, extras = {}) => {
+  if (!ticket || !ticket.id) return;
+  try {
+    const rows = await query(
+      'SELECT * FROM notification_rules WHERE event_type = ? AND is_active = 1 ORDER BY is_system DESC, id ASC',
+      [eventType]
+    );
+    if (!rows.length) return;
+
+    const rules = rows.map(mapRuleRow).filter((rule) => matchesConditions(rule.conditions, ticket));
+    if (!rules.length) return;
+
+    const groupName = await resolveGroupName(ticket, rules);
+    const vars = buildTemplateVars(ticket, { ...extras, group_name: groupName });
+
+    await Promise.all(
+      rules.map((rule) =>
+        deliverRuleForTicket(rule, ticket, actorUserId, vars).catch((err) => {
+          console.error(`Error ejecutando regla de notificación #${rule.id}:`, err.code || err.message);
+        })
+      )
+    );
+  } catch (err) {
+    console.error(`Error despachando notificaciones para ${eventType}:`, err.code || err.message);
+  }
+};
+
+const notifyTicketCreated = (ticket, actorUserId) => {
+  dispatchEvent('ticket_created', ticket, actorUserId);
 };
 
 const notifyTicketCreatorOnChanges = (ticket, actorUserId, oldTicket, updates) => {
@@ -205,56 +423,87 @@ const notifyTicketCreatorOnChanges = (ticket, actorUserId, oldTicket, updates) =
     title: updates.title !== undefined ? updates.title : ticket.title
   };
 
-  loadWatchers(merged, (userIds) => {
-    notifyUsers(userIds, {
-      ticketId: ticket.id,
-      type: 'ticket_updated',
-      title: `Actualización en "${clipTitle(merged.title)}"`,
-      message: changes.join(' · '),
-      actorUserId
-    });
-  });
+  dispatchEvent('ticket_updated', merged, actorUserId, { changes: changes.join(' · ') });
+
+  if (updates.status !== undefined && String(oldTicket.status ?? '') !== String(updates.status ?? '')) {
+    const statusChange = formatFieldChange('status', oldTicket.status, updates.status);
+    dispatchEvent('ticket_status_changed', merged, actorUserId, { changes: statusChange || '' });
+  }
+
+  if (
+    updates.technician_id !== undefined &&
+    String(oldTicket.technician_id ?? '') !== String(updates.technician_id ?? '')
+  ) {
+    const assignChange = formatFieldChange('technician_id', oldTicket.technician_id, updates.technician_id);
+    dispatchEvent('ticket_assigned', merged, actorUserId, { changes: assignChange || '' });
+  }
 };
 
-const notifyUpcomingDeadlines = () => {
-  db.query(
-    `SELECT id, title, user_id, technician_id, group_id, type, status, created_at, updated_at,
-            sla_response_due, sla_resolution_due
-     FROM tickets
-     WHERE type = 'incident'
-       AND status IN ('open', 'in-progress')
-       AND sla_resolution_due IS NOT NULL`,
-    (err, rows) => {
-      if (err || !rows) {
-        if (err) console.error('Error buscando vencimientos:', err.code || err);
-        return;
-      }
+const notifyUpcomingDeadlines = async () => {
+  try {
+    const ruleRows = await query(
+      'SELECT * FROM notification_rules WHERE event_type = ? AND is_active = 1 ORDER BY is_system DESC, id ASC',
+      ['sla_due']
+    );
+    if (!ruleRows.length) return;
+    const rules = ruleRows.map(mapRuleRow);
 
-      rows.forEach((ticket) => {
-        if (computeSlaStatus(ticket) !== 'at_risk') return;
-        const dueLabel = formatDueLabel(ticket.sla_resolution_due);
-        if (!dueLabel) return;
-        const message = `El vencimiento de resolución es ${dueLabel}.`;
+    const tickets = await query(
+      `SELECT t.id, t.title, t.user_id, t.technician_id, t.group_id, g.name AS group_name,
+              t.type, t.priority, t.status, t.category, t.created_at, t.updated_at,
+              t.sla_response_due, t.sla_resolution_due
+       FROM tickets t
+       LEFT JOIN \`groups\` g ON g.id = t.group_id
+       WHERE t.type = 'incident'
+         AND t.status IN ('open', 'in-progress')
+         AND t.sla_resolution_due IS NOT NULL`
+    );
 
-        db.query(
-          'SELECT id FROM notifications WHERE ticket_id = ? AND type = ? AND message = ? LIMIT 1',
-          [ticket.id, 'sla_due', message],
-          (selErr, existing) => {
-            if (selErr || (existing && existing.length)) return;
-            loadWatchers(ticket, (userIds) => {
-              notifyUsers(userIds, {
-                ticketId: ticket.id,
-                type: 'sla_due',
-                title: `Próximo vencimiento: "${clipTitle(ticket.title)}"`,
-                message,
-                actorUserId: null
-              });
-            });
-          }
+    for (const ticket of tickets) {
+      if (computeSlaStatus(ticket) !== 'at_risk') continue;
+      const dueLabel = formatDueLabel(ticket.sla_resolution_due);
+      if (!dueLabel) continue;
+
+      const vars = buildTemplateVars(ticket, { due_date: dueLabel });
+
+      for (const rule of rules) {
+        if (!matchesConditions(rule.conditions, ticket)) continue;
+        const message = renderTemplate(rule.message_template, vars).trim();
+        if (!message) continue;
+
+        const alreadySent = await query(
+          'SELECT rule_id FROM notification_sla_sent WHERE rule_id = ? AND ticket_id = ? AND due_key = ? LIMIT 1',
+          [rule.id, ticket.id, dueLabel]
         );
-      });
+        if (alreadySent.length) continue;
+
+        if (rule.code === 'system_sla_due') {
+          const legacySent = await query(
+            'SELECT id FROM notifications WHERE ticket_id = ? AND type = ? AND message = ? AND rule_id IS NULL LIMIT 1',
+            [ticket.id, 'sla_due', message]
+          );
+          if (legacySent.length) {
+            await query(
+              'INSERT IGNORE INTO notification_sla_sent (rule_id, ticket_id, due_key) VALUES (?, ?, ?)',
+              [rule.id, ticket.id, dueLabel]
+            );
+            continue;
+          }
+        }
+
+        await query(
+          'INSERT IGNORE INTO notification_sla_sent (rule_id, ticket_id, due_key) VALUES (?, ?, ?)',
+          [rule.id, ticket.id, dueLabel]
+        );
+
+        await deliverRuleForTicket(rule, ticket, null, vars).catch((err) => {
+          console.error(`Error ejecutando regla SLA #${rule.id}:`, err.code || err.message);
+        });
+      }
     }
-  );
+  } catch (err) {
+    console.error('Error buscando vencimientos:', err.code || err.message);
+  }
 };
 
 const startDueNotifications = () => {
@@ -264,49 +513,23 @@ const startDueNotifications = () => {
 };
 
 const notifyTicketCreatorOnResolution = (ticket, actorUserId, isUpdate) => {
-  const creatorId = ticket.user_id;
-  if (!creatorId || Number(creatorId) === Number(actorUserId)) return;
+  const merged = { ...ticket, status: 'resolved' };
+  dispatchEvent(isUpdate ? 'resolution_updated' : 'ticket_resolved', merged, actorUserId);
 
-  createNotification({
-    userId: creatorId,
-    ticketId: ticket.id,
-    type: 'resolution_added',
-    title: isUpdate ? `Resolución actualizada en "${ticket.title}"` : `Ticket resuelto: "${ticket.title}"`,
-    message: isUpdate
-      ? 'Se actualizó la resolución de tu solicitud.'
-      : 'Tu solicitud fue marcada como resuelta.',
-    actorUserId
-  });
+  if (!isUpdate && ticket.status !== 'resolved') {
+    const statusChange = formatFieldChange('status', ticket.status, 'resolved');
+    dispatchEvent('ticket_status_changed', merged, actorUserId, { changes: statusChange || '' });
+  }
 };
 
 const notifyOnComment = (ticket, actorUserId, actorRole) => {
   if (actorRole === 'user') {
-    const technicianId = ticket.technician_id;
-    if (!technicianId || Number(technicianId) === Number(actorUserId)) return;
-
-    createNotification({
-      userId: technicianId,
-      ticketId: ticket.id,
-      type: 'new_comment',
-      title: `Nuevo comentario en "${ticket.title}"`,
-      message: 'El solicitante dejó una nota en el ticket.',
-      actorUserId
-    });
+    dispatchEvent('comment_from_requester', ticket, actorUserId);
     return;
   }
 
   if (actorRole === 'admin' || actorRole === 'technician') {
-    const creatorId = ticket.user_id;
-    if (!creatorId || Number(creatorId) === Number(actorUserId)) return;
-
-    createNotification({
-      userId: creatorId,
-      ticketId: ticket.id,
-      type: 'new_comment',
-      title: `Nuevo comentario en "${ticket.title}"`,
-      message: 'El equipo de soporte dejó una nota en tu solicitud.',
-      actorUserId
-    });
+    dispatchEvent('comment_from_staff', ticket, actorUserId);
   }
 };
 

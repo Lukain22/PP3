@@ -59,11 +59,10 @@ const sections: AdminSection[] = [
   },
   {
     title: 'Notificaciones',
-    description: 'Avisos y recordatorios del sistema.',
+    description: 'Creá, editá y configurá avisos y recordatorios automáticos del sistema.',
     icon: <NotificationsNoneIcon fontSize="large" color="primary" />,
-    to: '',
-    permission: 'admin.access',
-    soon: true
+    to: '/admin/notifications',
+    permission: 'admin.notifications'
   },
   {
     title: 'Plantillas',
