@@ -30,7 +30,15 @@ const {
   updateUserRole
 } = require('../controllers/adminController');
 
-const { getSlaPolicies, updateSlaPolicies } = require('../controllers/slaController');
+const {
+  getSlaPolicies,
+  updateSlaPolicies,
+  getSlaCalendar,
+  updateSlaCalendar,
+  createSlaHoliday,
+  bulkCreateSlaHolidays,
+  deleteSlaHoliday
+} = require('../controllers/slaController');
 const {
   getNotificationOptions,
   listNotificationRules,
@@ -96,6 +104,11 @@ router.patch('/users/:id/role', requirePermission('admin.users'), updateUserRole
 
 router.get('/sla-policies', requirePermission('admin.settings'), getSlaPolicies);
 router.put('/sla-policies', requirePermission('admin.settings'), updateSlaPolicies);
+router.get('/sla-calendar', requirePermission('admin.settings'), getSlaCalendar);
+router.put('/sla-calendar', requirePermission('admin.settings'), updateSlaCalendar);
+router.post('/sla-holidays', requirePermission('admin.settings'), createSlaHoliday);
+router.post('/sla-holidays/bulk', requirePermission('admin.settings'), bulkCreateSlaHolidays);
+router.delete('/sla-holidays/:id', requirePermission('admin.settings'), deleteSlaHoliday);
 
 router.get('/notifications/options', requirePermission('admin.notifications'), getNotificationOptions);
 router.get('/notifications', requirePermission('admin.notifications'), listNotificationRules);

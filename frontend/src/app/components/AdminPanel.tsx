@@ -31,7 +31,7 @@ const sections: AdminSection[] = [
   },
   {
     title: 'SLA',
-    description: 'Configurá tiempos de respuesta y resolución por prioridad.',
+    description: 'Configurá tiempos de respuesta, resolución, horarios laborales y feriados.',
     icon: <TimerIcon fontSize="large" color="primary" />,
     to: '/admin/sla',
     permission: 'admin.settings'

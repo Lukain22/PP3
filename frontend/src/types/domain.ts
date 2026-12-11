@@ -68,6 +68,33 @@ export interface SlaPolicy {
   resolution_hours: number;
 }
 
+export interface SlaTimeRange {
+  start: string;
+  end: string;
+}
+
+export interface SlaDaySchedule {
+  enabled: boolean;
+  ranges: SlaTimeRange[];
+}
+
+export type SlaWeeklySchedule = Record<string, SlaDaySchedule>;
+
+export interface SlaHoliday {
+  id: number;
+  holiday_date: string;
+  name: string;
+  recurring: boolean;
+}
+
+export interface SlaCalendarConfig {
+  business_hours_enabled: boolean;
+  exclude_holidays: boolean;
+  timezone: string;
+  weekly_schedule: SlaWeeklySchedule;
+  holidays: SlaHoliday[];
+}
+
 export interface NotificationRecipients {
   targets: string[];
   group_ids: number[];
