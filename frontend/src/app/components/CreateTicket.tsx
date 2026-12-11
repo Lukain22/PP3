@@ -177,7 +177,7 @@ export default function CreateTicket() {
   }>({
     title: '',
     description: '',
-    type: 'incident',
+    type: 'requirement',
     priority: 'medium',
     status: 'open'
   });
@@ -347,7 +347,6 @@ export default function CreateTicket() {
       maxWidth="md"
       backTo={getTicketsPath(getRole())}
       title="Nueva solicitud"
-      subtitle="Completá los detalles para que el equipo de soporte pueda ayudarte lo antes posible."
     >
       <Box
         component="form"
@@ -372,17 +371,18 @@ export default function CreateTicket() {
         >
           {/* Sección 1: Clasificación (Tipo y Prioridad) */}
           <Box sx={{ px: { xs: 2.25, sm: 3.5 }, py: { xs: 2.25, sm: 3 } }}>
-            <Box sx={{ mb: 1.25, display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1 }}>
-              <Typography
-                variant="body2"
-                sx={{ fontWeight: 600, fontSize: '0.8125rem', color: 'text.primary', letterSpacing: '-0.01em' }}
-              >
-                Tipo de solicitud
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'none', sm: 'inline' } }}>
-                Elegí la opción que mejor describa tu caso
-              </Typography>
-            </Box>
+            <Typography
+              variant="body2"
+              sx={{
+                mb: 1.25,
+                fontWeight: 600,
+                fontSize: '0.8125rem',
+                color: 'text.primary',
+                letterSpacing: '-0.01em'
+              }}
+            >
+              Tipo de solicitud
+            </Typography>
 
             <Box
               role="radiogroup"
@@ -513,25 +513,18 @@ export default function CreateTicket() {
 
             <Collapse in={showPriority} timeout={220} unmountOnExit>
               <Box sx={{ mt: 2.75 }}>
-                <Box
+                <Typography
+                  variant="body2"
                   sx={{
                     mb: 1.25,
-                    display: 'flex',
-                    alignItems: 'baseline',
-                    justifyContent: 'space-between',
-                    gap: 1
+                    fontWeight: 600,
+                    fontSize: '0.8125rem',
+                    color: 'text.primary',
+                    letterSpacing: '-0.01em'
                   }}
                 >
-                  <Typography
-                    variant="body2"
-                    sx={{ fontWeight: 600, fontSize: '0.8125rem', color: 'text.primary', letterSpacing: '-0.01em' }}
-                  >
-                    Prioridad
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Define los tiempos de atención SLA
-                  </Typography>
-                </Box>
+                  Prioridad
+                </Typography>
 
                 <Box
                   role="radiogroup"
@@ -691,65 +684,24 @@ export default function CreateTicket() {
 
             {/* Descripción */}
             <Box>
-              <Box
+              <Typography
+                variant="body2"
                 sx={{
-                  mb: 0.85,
-                  display: 'flex',
+                  display: 'inline-flex',
                   alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 1
+                  gap: 0.5,
+                  mb: 0.85,
+                  fontWeight: 600,
+                  fontSize: '0.8125rem',
+                  color: 'text.primary',
+                  letterSpacing: '-0.01em'
                 }}
               >
-                <Typography
-                  variant="body2"
-                  sx={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 0.5,
-                    fontWeight: 600,
-                    fontSize: '0.8125rem',
-                    color: 'text.primary',
-                    letterSpacing: '-0.01em'
-                  }}
-                >
-                  Descripción
-                  <Box component="span" sx={{ color: 'error.main' }}>
-                    *
-                  </Box>
-                </Typography>
-
-                <Box
-                  sx={{
-                    display: { xs: 'none', sm: 'inline-flex' },
-                    alignItems: 'center',
-                    gap: 0.65,
-                    color: 'text.secondary'
-                  }}
-                >
-                  <Typography variant="caption" color="inherit">
-                    Pegá capturas con
-                  </Typography>
-                  <Box
-                    component="kbd"
-                    sx={{
-                      px: 0.75,
-                      py: 0.15,
-                      borderRadius: 1,
-                      fontSize: '0.7rem',
-                      fontWeight: 600,
-                      fontFamily: 'inherit',
-                      border: '1px solid',
-                      borderColor: 'divider',
-                      bgcolor: 'background.tableHeader',
-                      color: 'text.primary',
-                      lineHeight: 1.4
-                    }}
-                  >
-                    Ctrl + V
-                  </Box>
+                Descripción
+                <Box component="span" sx={{ color: 'error.main' }}>
+                  *
                 </Box>
-              </Box>
+              </Typography>
 
               <Box
                 sx={{
